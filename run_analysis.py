@@ -22,13 +22,14 @@ from pyproj import Transformer
 
 from src.data_processing import (PROJECT_ROOT, RAW_DIR, PROCESSED_DIR, OUTPUT_DIR,
                                  WSM_FILENAME, WSM_SHA256, WSM_URL, CRS_GEOGRAPHIC, CRS_MAP,
-                                 QUALITY_ORDER, load_wsm_data, describe_schema,
+                                 load_wsm_data, describe_schema,
                                  clean_wsm_data, to_geodataframe, quality_counts,
                                  summary_by_indicator, export_dataset, sha256_of)
 from src.filtering import (REGION_PRESETS, filter_by_region, filter_by_quality,
                            filter_stress_data)
 from src.orientation_stats import (axial_mean, orientation_summary, rayleigh_test_axial,
                                    gridded_axial_means, azimuth_to_compass)
+from spatial_uncertainty import write_tables
 from src import plotting as P
 
 warnings.filterwarnings("ignore", category=UserWarning)
@@ -156,6 +157,7 @@ ostats.to_csv(PROCESSED_DIR / "orientation_stats.csv")
 ostats_type.to_csv(PROCESSED_DIR / "orientation_stats_by_type_central_europe_AC.csv")
 print(ostats); print(ostats_type)
 
+write_tables(ce_ac, de_ac)
 grid = gridded_axial_means(ce_ac, cell_deg=1.0, min_n=5)
 grid.round(3).to_csv(PROCESSED_DIR / "gridded_mean_shmax_1deg_AC.csv", index=False)
 
@@ -200,7 +202,7 @@ P.plot_indicator_distribution(
     ce_all, title=f"WSM 2025 records by stress-indicator type – Central Europe (n = {len(ce_all)})",
     out_path=FIG / "indicator_distribution")
 P.plot_orientation_distribution(
-    ce_ac, title=f"SHmax orientation distribution – Central Europe, quality A–C",
+    ce_ac, title="SHmax orientation distribution – Central Europe, quality A–C",
     out_path=FIG / "orientation_distribution")
 P.plot_quality_comparison(ce_all, ce_ac, extent=REGION_PRESETS["Central Europe"]["map_extent"],
                           out_path=FIG / "quality_filter_comparison")
@@ -364,8 +366,8 @@ lines += [
     f"{log['n_out_of_range_coordinates']}",
     f"- `AZI = 999` (WSM code for *no orientation provided*) converted to missing: "
     f"**{log['n_azi_999_no_orientation']}** records, by quality: {log['azi_999_quality']}",
-    f"  - Note: one record with quality B has AZI = 999 (wsm250689, FMF, offshore at 40.4°N, 0.69°E). "
-    f"It is kept in the counts but cannot be mapped; it lies outside the study area.",
+    "  - Note: one record with quality B has AZI = 999 (wsm250689, FMF, offshore at 40.4°N, 0.69°E). "
+    "It is kept in the counts but cannot be mapped; it lies outside the study area.",
     f"- Azimuths of exactly 180° set to 0° (same axis): {log['n_azi_equal_180_converted_to_0']}",
     f"- Duplicated IDs: {log['n_duplicate_ids']}",
     f"- Records sharing identical location, azimuth, type, depth and quality with another "

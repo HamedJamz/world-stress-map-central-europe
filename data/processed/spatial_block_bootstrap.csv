@@ -1,0 +1,11 @@
+region,method,n_blocks,ci95_low,ci95_high,ci95_width,R_low,R_high
+Central Europe A-C,independent records,1019,152.53,157.31,4.77,,
+Central Europe A-C,50 km blocks,219,146.68,162.0,15.32,0.41,0.58
+Central Europe A-C,100 km blocks,108,144.71,164.05,19.34,0.38,0.61
+Central Europe A-C,200 km blocks,43,141.59,167.7,26.11,0.31,0.63
+Central Europe A-C,300 km blocks,23,140.12,167.49,27.38,0.37,0.62
+Germany A-C,independent records,297,164.52,172.07,7.55,,
+Germany A-C,50 km blocks,71,159.3,177.44,18.14,0.46,0.66
+Germany A-C,100 km blocks,37,156.97,0.01,23.04,0.43,0.68
+Germany A-C,200 km blocks,15,154.88,0.73,25.85,0.42,0.7
+Germany A-C,300 km blocks,9,156.76,2.82,26.06,0.39,0.68
