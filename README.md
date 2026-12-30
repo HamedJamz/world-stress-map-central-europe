@@ -1,140 +1,101 @@
-# Crustal stress patterns in Central Europe (World Stress Map 2025)
+# Stress orientation in Central Europe (World Stress Map 2025)
 
-A Python workflow to clean, filter, analyse and map the orientation of the maximum
-horizontal stress (SHmax) in Germany and Central Europe, using the public
-**World Stress Map Database Release 2025**.
+## Question
+
+How is the maximum horizontal stress (SHmax) oriented in Germany and Central Europe, and how certain is
+a regional mean when the measurements are quality-ranked, axial and spatially clustered?
 
 ![Stress map of Central Europe](figures/stress_map.png)
 
-## Why this project
-
-I wanted to understand how the World Stress Map (WSM) data are structured, how the
-quality ranking works and how a stress map can be produced from the database in a
-reproducible way – similar in idea to the WSM online tool CASMO
-(region + quality + indicator → map).
-
-## Data
-
-- **WSM Database Release 2025** – Heidbach, O., Rajabi, M., Di Giacomo, D., Harris, J.,
-  Lammers, S., Morawietz, S., Pierdominici, S., Reiter, K., von Specht, S., Storchak, D.,
-  Ziegler, M. O. (2025). GFZ Data Services. https://doi.org/10.5880/WSM.2025.001 (CC BY 4.0)
-- Field definitions and quality scheme: WSM Technical Report 25-01,
-  https://doi.org/10.48440/wsm.2025.001
-- Country borders, rivers and lakes: [Natural Earth](https://www.naturalearthdata.com) (public domain)
-
-The WSM CSV (~15 MB) is not stored in this repository. `run_analysis.py` downloads it
-automatically; if that fails, download `WSM_Database_2025.csv` from the DOI above and put it
-in `data/raw/`. More details in [`data/README.md`](data/README.md).
-
-## What the code does
-
-1. Reads the CSV and checks the important fields (see [`docs/wsm_fields.md`](docs/wsm_fields.md)).
-2. Cleans the data: removes records without coordinates, converts `AZI = 999`
-   ("no orientation") to missing, treats 180° as 0°.
-3. Converts the table to a GeoDataFrame (EPSG:4326).
-4. Selects the study area: Germany (country polygon) and a Central Europe window
-   (45.5–55.5°N, 2.5–19.5°E).
-5. Keeps quality **A–C** records (SHmax accurate to ±15° / ±20° / ±25°).
-6. Counts records by quality and stress-indicator type.
-7. Computes the mean SHmax orientation with **axial statistics** (angle doubling),
-   because 0° and 180° are the same orientation.
-8. Draws stress maps (ETRS89-LAEA, EPSG:3035) and charts.
-9. `filter_stress_data()` – a small CASMO-like filter: choose region, quality and indicator,
-   get the selected records and a new map.
-10. Exports the selections as CSV and GeoPackage and runs a few validation checks.
-
-## How to run
-
-```bash
-pip install -r requirements.txt
-python run_analysis.py                 # full workflow, figures and exports
-jupyter notebook notebooks/01_world_stress_map_analysis.ipynb
-streamlit run app/streamlit_app.py     # optional small app
-```
-
-Example of the filter function:
-
-```python
-from src.data_processing import load_wsm_data, clean_wsm_data, to_geodataframe
-from src.filtering import filter_stress_data
-
-gdf = to_geodataframe(clean_wsm_data(load_wsm_data())[0])
-sel, steps, fig = filter_stress_data(gdf, region="Switzerland", quality="C",
-                                     indicator="FM*", make_map=True)
-```
-
-`quality="C"` means A, B and C. `region` can be a preset name, a bounding box
-`(lon_min, lat_min, lon_max, lat_max)` or a list of country names.
-
-## Results
+## Key findings
 
 | | Central Europe window | Germany |
 |---|---|---|
-| Records | 2216 | 791 |
-| Quality A–C | 1019 (46 %) | 297 (38 %) |
-| Main indicators (A–C) | focal mechanisms 546, breakouts 343 | breakouts 169, focal mechanisms 80 |
-| Mean SHmax (A–C, axial) | ≈155° (NW–SE to NNW–SSE), R = 0.49 | ≈168°, R = 0.56 |
+| Records, of which quality A–C | 2,216, 1,019 (46 %) | 791, 297 (38 %) |
+| Mean SHmax (A–C) | 155° | 168° |
+| Mean resultant length R | 0.49 | 0.56 |
+| 95 % interval, records treated as independent | 153°–157° | 164°–172° |
+| **95 % interval, 200 km spatial blocks** | **142°–168°** | **155°–181°** |
 
-- The arithmetic mean of the same azimuths would be 116°, which is clearly wrong – this is
-  why axial statistics are needed.
-- The orientation is not uniform across the region: roughly N–S in the eastern Molasse
-  Basin, NW–SE in northern Switzerland and south-west Germany, and NNE–SSW around
-  10–12°E, 52–53°N.
-- The general NW–SE trend agrees with the known stress pattern of western and central
-  Europe (e.g. Müller et al., 1992; Heidbach et al., 2018). I did not try to interpret the
-  local differences.
+1. **The regional mean is five times less certain than a standard bootstrap suggests** (26° instead of
+   5° for Central Europe). Orientations stay similar over about 200 km, so nearby records are not
+   independent.
+2. **One mean does not describe the region.** In 11 of 52 grid cells (1°, at least 5 records) no
+   dominant orientation is detectable (Rayleigh test, p ≥ 0.05).
+3. **Axial statistics are needed.** 0° and 180° are the same orientation; the arithmetic mean of the
+   azimuths would be 116°.
 
-| Quality classes | Indicator types |
-|---|---|
-| ![](figures/quality_distribution.png) | ![](figures/indicator_distribution.png) |
+The NW–SE to NNW–SSE trend agrees with published work (Müller et al., 1992; Heidbach et al., 2018).
+Local differences are shown but not interpreted.
 
-![Orientation distribution](figures/orientation_distribution.png)
+## Data
 
-More figures are in [`figures/`](figures/) (Germany map, before/after quality filter,
-rose diagrams by indicator, 1° grid means, CASMO-like example).
+World Stress Map Database Release 2025 (Heidbach et al., 2025,
+[10.5880/WSM.2025.001](https://doi.org/10.5880/WSM.2025.001), CC BY 4.0) and Natural Earth borders. The
+full CSV (15 MB) is downloaded on the first run and checked against its SHA-256. The cleaned Central
+Europe records are included in `outputs/`.
 
-## Checks
+## Method
 
-`run_analysis.py` checks coordinate and azimuth ranges, unique IDs, CRS, record counts
-after each filter, the axial mean with known examples, the orientation of the drawn map
-symbols, and that the exported files contain exactly the selected records.
-Results are written to [`docs/validation_report.md`](docs/validation_report.md).
+1. Records without coordinates are removed. `AZI = 999` becomes missing; 180° becomes 0°.
+2. Records are selected by country polygon or by a window (45.5–55.5°N, 2.5–19.5°E). Quality A–C
+   (±15° to ±25°) is used.
+3. Means are computed on doubled angles. If the orientations cancel out, the mean is reported as undefined.
+4. Uncertainty comes from resampling whole spatial blocks of 50–300 km. Details:
+   [`docs/methods.md`](docs/methods.md).
+5. Map symbols are computed on the ellipsoid and then projected (EPSG:3035), so they follow geographic
+   north everywhere on the map.
+
+## Validation
+
+`run_analysis.py` runs 25 checks and stops with an error if one fails
+([`docs/validation_report.md`](docs/validation_report.md)). Unit tests cover axial statistics with known
+answers, undefined means, symbol orientation, the coverage of the block bootstrap on synthetic clustered
+data, the download, and the app in a fresh clone.
 
 ## Limitations
 
-- The data are unevenly distributed (many records in basins and seismically active areas,
-  few elsewhere).
-- Different methods (earthquakes, borehole breakouts, overcoring, …) measure stress at
-  different depths and scales.
-- Many borehole records have an unknown stress regime.
-- One regional mean hides local changes; the 1° grid means are a simple binning, not the
-  WSM smoothing method.
-- Geological interpretation is outside the scope of this project.
+- Records are concentrated in basins and seismically active areas. The mean describes the records, not
+  equal areas of crust.
+- Indicators sample different depths and volumes, and focal mechanisms and breakouts give different
+  means (146° and 171°).
+- The 1° means are simple bins, not the WSM smoothing method.
+- With only 9–43 blocks at 200–300 km, the block intervals are themselves approximate.
 
-## Repository structure
+## Reproduce
 
-```
-src/                data_processing.py, filtering.py, orientation_stats.py, plotting.py
-run_analysis.py     runs the full workflow
-notebooks/          step-by-step notebook
-app/                Streamlit app
-data/raw/           Natural Earth layers (WSM CSV is downloaded here)
-figures/, outputs/  results
-docs/               field notes and validation report
+```bash
+pip install -r requirements.txt
+python -m pytest                      # no download needed
+python spatial_uncertainty.py         # no download needed
+streamlit run app/streamlit_app.py    # no download needed
+python run_analysis.py                # full workflow, downloads the WSM file
 ```
 
-## Note
+The app and `filter_stress_data()` select records by region, quality and indicator, an idea taken from the
+WSM online tool CASMO. Tested with Python 3.12 and 3.13.
 
-This is an independent student project. It is not official GFZ / World Stress Map software
-and not CASMO. Please cite the WSM database (see Data) if you use these data.
+## Origin of the components
 
-## References
+| Component | Origin |
+|---|---|
+| Stress records and quality ranking | WSM 2025 (GFZ) |
+| Axial statistics, Rayleigh test, block bootstrap | published methods, implemented in `src/orientation_stats.py` |
+| Selection by region, quality and indicator | idea from CASMO, own implementation |
+| Workflow, spatial uncertainty, maps and app | this project |
 
-- Heidbach, O., Rajabi, M., et al. (2018). The World Stress Map database release 2016: Crustal stress pattern across scales. *Tectonophysics*, 744, 484–498.
-- Heidbach, O., Rajabi, M. (2026). Patterns of contemporary horizontal stress orientation in the Earth's crust derived from the World Stress Map Database 2025. *Solid Earth*, 17(5), 735–745.
-- Müller, B., et al. (1992). Regional patterns of tectonic stress in Europe. *J. Geophys. Res.*, 97(B8), 11783–11803.
+The December 2026 revision (block bootstrap, undefined means, download fix, tests and documentation) was
+made with the help of an AI assistant (Claude, Anthropic). This is an independent student project, not
+official GFZ or World Stress Map software.
+
+## References and licence
+
+- Heidbach, O., et al. (2018). The World Stress Map database release 2016: Crustal stress pattern across scales. *Tectonophysics* 744, 484–498.
+- Heidbach, O., Rajabi, M. (2026). Patterns of contemporary horizontal stress orientation in the Earth's crust derived from the World Stress Map Database 2025. *Solid Earth* 17(5), 735–745.
+- Heidbach, O., et al. (2025). WSM Technical Report 25-01. https://doi.org/10.48440/wsm.2025.001
 - Mardia, K. V., Jupp, P. E. (2000). *Directional Statistics*. Wiley.
+- Müller, B., et al. (1992). Regional patterns of tectonic stress in Europe. *J. Geophys. Res.* 97(B8), 11783–11803.
 
-## Licence
+Code: MIT. The WSM data keep their own licence (CC BY 4.0).
 
-Code: MIT (see `LICENSE`). The World Stress Map 2025 data keep their own licence, CC BY 4.0 by their authors (https://doi.org/10.5880/WSM.2025.001).
+Hamed Jamalzehi, Graduate Student, Geodesy and Geoinformation Science, TU Berlin

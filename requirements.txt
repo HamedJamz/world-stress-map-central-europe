@@ -6,5 +6,6 @@ pyproj>=3.6
 pyogrio>=0.9
 matplotlib>=3.8
 tabulate>=0.9
-jupyter
-streamlit>=1.35
+jupyter            # only for the notebook
+streamlit>=1.50    # st.pyplot(width=...)
+pytest>=7
