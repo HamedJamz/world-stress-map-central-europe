@@ -10,7 +10,6 @@ it is not CASMO and not official WSM software.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Iterable
 
 import geopandas as gpd
 import pandas as pd

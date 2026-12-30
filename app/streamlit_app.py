@@ -10,13 +10,14 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data_processing import (load_wsm_data, clean_wsm_data, to_geodataframe,  # noqa: E402
-                                 RAW_DIR, WSM_FILENAME, TYPE_DESCRIPTIONS)
+from src.data_processing import (load_wsm_data, load_included_extract, clean_wsm_data,  # noqa: E402
+                                 to_geodataframe, RAW_DIR, WSM_FILENAME, TYPE_DESCRIPTIONS)
 from src.filtering import REGION_PRESETS, filter_stress_data, filter_by_region  # noqa: E402
 from src.orientation_stats import axial_mean, azimuth_to_compass  # noqa: E402
 from src.plotting import (plot_stress_map, plot_quality_distribution,  # noqa: E402
@@ -27,9 +28,14 @@ st.set_page_config(page_title="WSM stress-map explorer", layout="wide")
 
 @st.cache_data(show_spinner="Loading and cleaning WSM 2025 data ...")
 def get_data():
-    """Load + clean the WSM file once and cache it for the session."""
-    raw = load_wsm_data(RAW_DIR / WSM_FILENAME)
-    clean, _ = clean_wsm_data(raw)
+    """Full WSM file if it is present, otherwise the included Central Europe extract.
+
+    All region presets lie inside the extract, so both give the same selections.
+    """
+    if (RAW_DIR / WSM_FILENAME).exists():
+        clean, _ = clean_wsm_data(load_wsm_data(RAW_DIR / WSM_FILENAME))
+    else:
+        clean = load_included_extract()
     return to_geodataframe(clean)
 
 
@@ -65,9 +71,11 @@ stats = axial_mean(sel["AZI"])
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Records in region", len(in_region))
 c2.metric("Selected records (with SHmax)", len(sel))
-c3.metric(f"Axial mean SHmax ({azimuth_to_compass(stats['mean_deg'])})" if len(sel) else "Axial mean SHmax",
-          f"{stats['mean_deg']:.0f}°" if len(sel) else "–",
-          help="Circular mean of doubled angles, halved (0° = 180°).")
+has_mean = len(sel) > 0 and np.isfinite(stats["mean_deg"])
+c3.metric(f"Axial mean SHmax ({azimuth_to_compass(stats['mean_deg'])})" if has_mean else "Axial mean SHmax",
+          f"{stats['mean_deg']:.0f}°" if has_mean else "undefined",
+          help="Circular mean of doubled angles, halved (0° = 180°). A small R means that there is "
+               "no clear dominant orientation.")
 c4.metric("Mean resultant length R", f"{stats['R']:.2f}" if len(sel) else "–")
 
 # ---------------- map + charts ---------------------------------------------------------

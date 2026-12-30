@@ -14,6 +14,9 @@ import numpy as np
 # Simple quality weights = 1 / angular uncertainty of the WSM quality class (deg).
 QUALITY_WEIGHTS = {"A": 1 / 15, "B": 1 / 20, "C": 1 / 25}
 
+# Below this R the mean vector is numerically zero (e.g. 0 and 90 deg) and has no direction.
+R_UNDEFINED = 1e-9
+
 
 def axial_mean(azimuths, weights=None) -> dict:
     """Return axial mean orientation, mean resultant length R and circular std.
@@ -26,6 +29,9 @@ def axial_mean(azimuths, weights=None) -> dict:
     Returns
     -------
     dict with keys n, mean_deg (0-180), R (0-1), circ_std_deg
+
+    mean_deg is NaN if the orientations cancel out (R = 0). A small but non-zero R still
+    returns a mean, so check R or rayleigh_test_axial() before interpreting it.
     """
     a = np.asarray(azimuths, dtype=float)
     w = np.ones_like(a) if weights is None else np.asarray(weights, dtype=float)
@@ -38,9 +44,11 @@ def axial_mean(azimuths, weights=None) -> dict:
     C = np.sum(w * np.cos(doubled)) / np.sum(w)
     S = np.sum(w * np.sin(doubled)) / np.sum(w)
     R = float(np.hypot(C, S))
+    if R < R_UNDEFINED:
+        return {"n": int(a.size), "mean_deg": np.nan, "R": 0.0, "circ_std_deg": np.inf}
     mean = (np.rad2deg(np.arctan2(S, C)) / 2.0) % 180.0
     # circular standard deviation of the doubled angles, halved back to axial degrees
-    circ_std = np.rad2deg(np.sqrt(-2.0 * np.log(R))) / 2.0 if R > 0 else np.inf
+    circ_std = np.rad2deg(np.sqrt(-2.0 * np.log(min(R, 1.0)))) / 2.0
     return {"n": int(a.size), "mean_deg": float(mean), "R": R, "circ_std_deg": float(circ_std)}
 
 
@@ -48,7 +56,9 @@ def rayleigh_test_axial(azimuths) -> dict:
     """Rayleigh test for a preferred orientation, applied to doubled angles.
 
     H0: orientations are uniformly distributed (no preferred SHmax orientation).
-    Uses the approximation of Zar (2010) for the p-value.
+    Uses the approximation of Zar (2010) for the p-value. The test assumes independent
+    records. WSM records are spatially clustered, so the p-value is far too small for a
+    region; use spatial_block_bootstrap() to judge a regional mean.
     """
     a = np.asarray(azimuths, dtype=float)
     a = a[np.isfinite(a)]
@@ -65,6 +75,9 @@ def rayleigh_test_axial(azimuths) -> dict:
 def bootstrap_axial_mean_ci(azimuths, n_boot: int = 2000, seed: int = 42) -> tuple:
     """95 % bootstrap confidence interval of the axial mean (degrees, 0-180).
 
+    Records are resampled one by one, i.e. treated as independent. This is too optimistic
+    for clustered records, see spatial_block_bootstrap().
+
     The interval is computed on deviations from the full-sample mean to avoid the
     0/180 wrap-around problem.
     """
@@ -80,6 +93,63 @@ def bootstrap_axial_mean_ci(azimuths, n_boot: int = 2000, seed: int = 42) -> tup
         devs.append(((m - m0 + 90) % 180) - 90)          # signed difference in (-90, 90]
     lo, hi = np.percentile(devs, [2.5, 97.5])
     return ((m0 + lo) % 180, (m0 + hi) % 180)
+
+
+def _block_codes(lon, lat, block_km):
+    """Number of the block_km x block_km block (equal-area projection) of every record."""
+    from pyproj import Transformer
+
+    x, y = Transformer.from_crs(4326, 3035, always_xy=True).transform(np.asarray(lon, float),
+                                                                      np.asarray(lat, float))
+    cells = np.floor(np.column_stack([x, y]) / (block_km * 1000)).astype(int)
+    return np.unique(cells, axis=0, return_inverse=True)[1].ravel()
+
+
+def spatial_block_bootstrap(azimuths, lon, lat, block_km: float = 200.0, n_boot: int = 2000,
+                            seed: int = 42) -> dict:
+    """95 % intervals of the axial mean and of R from resampling whole spatial blocks.
+
+    Neighbouring records often have similar orientations. Resampling blocks that are larger
+    than the correlation length keeps this dependence, so the interval is wider and more
+    realistic than the one of bootstrap_axial_mean_ci().
+    """
+    a = np.asarray(azimuths, dtype=float)
+    ok = np.isfinite(a)
+    a = a[ok]
+    code = _block_codes(np.asarray(lon)[ok], np.asarray(lat)[ok], block_km)
+    n_blocks = int(code.max()) + 1
+    z = np.exp(2j * np.deg2rad(a))
+    sums = np.bincount(code, z.real, n_blocks) + 1j * np.bincount(code, z.imag, n_blocks)
+    counts = np.bincount(code, minlength=n_blocks)
+    pick = np.random.default_rng(seed).integers(0, n_blocks, size=(n_boot, n_blocks))
+    total = sums[pick].sum(axis=1)
+    m0 = axial_mean(a)["mean_deg"]
+    dev = (np.rad2deg(np.angle(total)) / 2 - m0 + 90) % 180 - 90
+    lo, hi = np.percentile(dev, [2.5, 97.5])
+    r_lo, r_hi = np.percentile(np.abs(total) / counts[pick].sum(axis=1), [2.5, 97.5])
+    return {"block_km": block_km, "n_blocks": n_blocks, "mean_deg": m0,
+            "ci95_low": (m0 + lo) % 180, "ci95_high": (m0 + hi) % 180,
+            "ci95_width": hi - lo, "R_low": r_lo, "R_high": r_hi}
+
+
+def orientation_similarity_by_distance(azimuths, lon, lat, edges_km):
+    """Mean cos(2 * angle difference) of record pairs per distance class.
+
+    1 = parallel, 0 = unrelated. Independent records would give R^2 at every distance.
+    """
+    import pandas as pd
+    from pyproj import Transformer
+
+    a = np.deg2rad(2 * np.asarray(azimuths, dtype=float))
+    x, y = Transformer.from_crs(4326, 3035, always_xy=True).transform(np.asarray(lon, float),
+                                                                      np.asarray(lat, float))
+    i, j = np.triu_indices(len(a), 1)
+    d = np.hypot(x[i] - x[j], y[i] - y[j]) / 1000
+    c = np.cos(a[i] - a[j])
+    rows = [{"from_km": lo, "to_km": hi, "n_pairs": int(((d >= lo) & (d < hi)).sum()),
+             "similarity": float(c[(d >= lo) & (d < hi)].mean())}
+            for lo, hi in zip(edges_km[:-1], edges_km[1:])]
+    return pd.DataFrame(rows)
 
 
 def orientation_summary(df, group_col: str | None = None, weighted: bool = False):
@@ -123,7 +193,8 @@ def gridded_axial_means(df, cell_deg: float = 1.0, min_n: int = 5):
         if len(sub) < min_n:
             continue
         st = axial_mean(sub["AZI"].values)
-        rows.append({"cell_lon": lon, "cell_lat": lat, **st})
+        rows.append({"cell_lon": lon, "cell_lat": lat, **st,
+                     "rayleigh_p": rayleigh_test_axial(sub["AZI"].values)["p_value"]})
     return pd.DataFrame(rows)
 
 

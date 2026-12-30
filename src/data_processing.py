@@ -104,7 +104,18 @@ def download_wsm_data(dest: Path | None = None, url: str = WSM_URL) -> Path:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     print(f"Downloading WSM data from {url} ...")
-    urllib.request.urlretrieve(url, dest)
+    part = dest.with_name(dest.name + ".tmp")
+    try:
+        urllib.request.urlretrieve(url, part)
+        if sha256_of(part) != WSM_SHA256:
+            raise OSError("the downloaded file has a different checksum")
+        part.replace(dest)                    # a broken download never becomes the data file
+    except OSError as e:
+        raise RuntimeError(
+            f"Could not download the WSM file ({e}). Download {WSM_FILENAME} from "
+            f"https://doi.org/10.5880/WSM.2025.001 and save it as {dest}") from e
+    finally:
+        part.unlink(missing_ok=True)
     return dest
 
 
@@ -114,8 +125,19 @@ def load_wsm_data(path: Path | None = None) -> pd.DataFrame:
     The file is UTF-8 with a byte-order mark, so ``utf-8-sig`` is used to obtain a
     clean first column name (``ID``).
     """
-    path = Path(path) if path else download_wsm_data()
+    path = download_wsm_data(path)            # downloads only if the file does not exist
     df = pd.read_csv(path, encoding="utf-8-sig", low_memory=False)
+    return df
+
+
+def load_included_extract() -> pd.DataFrame:
+    """Cleaned Central Europe records from outputs/ (included in the repository).
+
+    Lets the app and the tests run without the full WSM file. It covers the Central Europe
+    window only and has already passed through clean_wsm_data().
+    """
+    df = pd.read_csv(OUTPUT_DIR / "wsm_central_europe_clean.csv", low_memory=False)
+    df["QUALITY"] = pd.Categorical(df["QUALITY"], categories=QUALITY_ORDER, ordered=True)
     return df
 
 
