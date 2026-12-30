@@ -84,8 +84,7 @@ WSM online tool CASMO. Tested with Python 3.12 and 3.13.
 | Selection by region, quality and indicator | idea from CASMO, own implementation |
 | Workflow, spatial uncertainty, maps and app | this project |
 
-The December 2026 revision (block bootstrap, undefined means, download fix, tests and documentation) was
-made with the help of an AI assistant (Claude, Anthropic). This is an independent student project, not
+This is an independent student project, not
 official GFZ or World Stress Map software.
 
 ## References and licence
